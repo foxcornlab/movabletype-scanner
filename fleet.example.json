@@ -1,0 +1,1 @@
+[{"host":"mt-prod","url":"https://blog.example.com"},{"host":"mt-staging","version":"9.3.1"},{"host":"mt-local","local_dir":"/var/www/cgi-bin/mt"}]
