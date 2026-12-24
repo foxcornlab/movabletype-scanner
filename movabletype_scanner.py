@@ -1,65 +1,61 @@
 #!/usr/bin/env python3
-"""Detection-only triage for Movable Type CVE-2026-125615.
+"""Detection-only triage for Movable Type, December 2026 batches.
 
-Six Apart's Movable Type installation wizard, mt-wizard.cgi, carries
-an OS command injection flaw (MTC-31923, CWE-78). A remote,
-unauthenticated attacker sends a specially crafted request to the
-wizard and arbitrary OS commands run with the rights of the web
-server account that runs Movable Type. The wizard is only needed
-during the initial installation, but it ships with every release and
-stays on the server afterwards, so a long-lived production site can
-still be carrying an unauthenticated entry point it does not need.
-Six Apart disclosed the flaw and shipped fixes on 1 December 2026
-and says attacks exploiting it have already been observed. JVN
-(JVN#73624238) and the CVE record published by JPCERT/CC as CNA
-score it CVSS 3.0 9.8 (AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H) and
-CVSS 4.0 9.3. NVD had received the record with status Received and
-no NVD score yet at the time of writing, and the flaw was not in
-CISA's Known Exploited Vulnerabilities catalog as of the 1 December
-2026 checks. No public exploit code and no public indicators were
-confirmed at the time of writing; Six Apart's advice is to check
-access logs for requests to mt-wizard.cgi.
+Two disclosures, three weeks apart, and the second one re-opens the
+builds that fixed the first. That is the whole reason this scanner
+grades per CVE and never with a single verdict.
 
-The same 1 December releases fix a second wizard issue, MTC-31919
-(recursive requests during configuration validation), which carries
-no CVE. A build that grades vulnerable for CVE-2026-125615 carries
-that issue too.
+1 Dec 2026: CVE-2026-125615 (MTC-31923, CWE-78), OS command
+injection in the installation wizard mt-wizard.cgi, unauthenticated,
+CVSS 3.0 9.8 / 4.0 9.3, attacks observed (Six Apart). Fixed in
+9.3.2 / 9.0.12 / 8.8.8, Premium 2.20. Companion MTC-31919, no CVE.
 
-Fixed releases, per Six Apart and JVN: 9.3.2 (9.3.x line), 9.0.12
-(9.0.x line), 8.8.8 (8.8.x line); Movable Type Premium 9.3.2,
-9.0.12 and 2.20 (the MT8 Premium line). Every version from 3.3
-onward is affected, including end-of-life branches (3.3.x, 4.x,
-5.x, 6.x, 7.x, 8.0.x, 8.4.x, Premium 1.x), and those have no fix on
-their line: upgrade to a supported branch. Movable Type Cloud was
-updated by Six Apart on 1 December 2026 in every customer
-environment, including ones with automatic updates off;
-MovableType.net is not affected.
+22 Dec 2026 (JVN#87281170, JPCERT-AT-2026-0042): four more
+unauthenticated flaws in the Listing Framework and Data API, every
+version from 5.1 onward including end-of-life lines. Fixed in
+9.3.3 / 9.0.13 / 8.8.9, Premium 9.3.3 / 9.0.13 / 2.21.
+  CVE-2026-139968  CWE-94  Listing Framework code injection,
+                   arbitrary Perl, CVSS 3.0 9.8 / 4.0 9.3.
+                   No exploitation reported; not in CISA KEV.
+  CVE-2026-144980  CWE-203 Data API list endpoints leak hidden
+                   information, CVSS 3.0 7.5 / 4.0 8.7. Six Apart
+                   says attacks have already been observed.
+  CVE-2026-154040  CWE-89  SQL injection, content-field Listing
+                   Framework, CVSS 3.0 7.3 / 4.0 6.9.
+  CVE-2026-150519  CWE-116 arbitrary strings into password-reset
+                   email body via Data API, CVSS 3.0 5.3 / 4.0 6.9.
+Exploitation is scoped exactly: observed for CVE-2026-144980 only.
+On 23 Dec 2026 CISA added CVE-2026-144980 and CVE-2026-125615 to
+KEV (due 26 Dec 2026; forensic triage required for 125615, not for
+144980). CVE-2026-139968 is not in KEV. No public exploit code was
+found for the four 22 Dec flaws as of 24 Dec 2026 checks, and no
+nuclei template exists for CVE-2026-139968 or CVE-2026-144980
+(code search, 24 Dec 2026).
 
-Detection only. This scanner never sends a payload, never submits
-the wizard form, never POSTs to mt-wizard.cgi, and never sends a
-crafted request of any kind. It grades a version string against the
-fix table, reads the version from a local install's lib/MT.pm,
-fingerprints a live site from public reads (the generator meta tag
-its default templates emit, and the Atom feed generator element),
-and probes the wizard with a single plain GET to learn whether the
-file is still present and reachable. A vulnerable version with the
-wizard still in place grades VULNERABLE; the same version with the
-wizard deleted grades MITIGATED, because deleting mt-wizard.cgi is
-Six Apart's own workaround, though the upgrade is still required.
-It also hunts access logs for any request to mt-wizard.cgi, which
-on a long-installed site has no routine reason to occur. No public
-version-grading scanner was indexed for this flaw when this tool was
-written; the public detection coverage so far is Splunk/KQL/Sigma
-log rules. That is the gap this scanner fills.
+CORRECTION: v1 of this scanner graded 9.3.2 / 9.0.12 / 8.8.8 /
+Premium 2.20 as PATCHED. Those builds close CVE-2026-125615 and
+are vulnerable to all four 22 Dec flaws. v2 grades every CVE
+separately; those builds now read PATCHED for the wizard flaw and
+VULNERABLE for the rest, never clean overall.
 
-One caveat, stated plainly: the wizard probe is a presence check,
-not a proof of exploitability. A plain GET that returns the wizard
-page (or redirects to the application) shows the file is there and
-reachable; it does not run the vulnerable code path, and it cannot
-tell a patched wizard from a vulnerable one. The version grade is
-what decides vulnerable from patched. When the version is hidden,
-the scanner grades UNKNOWN and says to check the admin panel or
-grade locally from lib/MT.pm.
+Mitigation posture is separate from patch state and never reads as
+PATCHED. Deleting mt-wizard.cgi mitigates only CVE-2026-125615.
+Deleting mt-data-api.cgi (or RestrictedPSGIApp on PSGI, where
+deleting the CGI file does nothing) mitigates the two Data API
+flaws, never the Listing Framework pair, which also sits behind
+mt.cgi. Switching the Data API off in the admin UI does not block
+authenticated system administrators, so it mitigates nothing here.
+Restricting mt.cgi to trusted IPs plus a deleted Data API closes
+both entry points and grades MITIGATED, still not PATCHED. Cloud
+Edition was patched by Six Apart in 22 Dec maintenance; --cloud
+records that posture but never clears a version grade without
+build confirmation.
+
+Detection only: version grading, lib/MT.pm local read, generator
+meta / Atom feed reads, plain GET presence checks for
+mt-wizard.cgi and mt-data-api.cgi, access-log hunt for both.
+Never a listing-framework or Data API payload, never a password
+reset probe, never a POST.
 """
 
 import argparse
@@ -78,25 +74,61 @@ from pathlib import Path
 # The advisory table
 # ---------------------------------------------------------------------------
 
-CVE = "CVE-2026-125615"
+CVE = "CVE-2026-125615"  # v1 headline CVE, kept for JSON compat
 CVSS_30 = "9.8"
 CVSS_40 = "9.3"
 CWE = "CWE-78"
 MTC_ID = "MTC-31923"
-# Fixed releases, per Six Apart (movabletype.org, 1 Dec 2026) and
-# JVN#73624238. Keyed by (major, minor) line.
-FIXED_BY_LINE = {
-    (9, 3): (9, 3, 2),
-    (9, 0): (9, 0, 12),
-    (8, 8): (8, 8, 8),
-}
-# Movable Type Premium, MT8 series: fixed in Premium 2.20.
-PREMIUM_FIXED = (2, 20, 0)
-CURRENT_STABLE = (9, 3, 2)  # newest release, 1 December 2026
+# Per-CVE fix tables. fixed_by_line keyed by (major, minor);
+# premium_fixed is the Premium 2.x (MT8 series) fixed release;
+# affected_from is the oldest affected non-Premium version.
+_WIZARD_FIXED = {(9, 3): (9, 3, 2), (9, 0): (9, 0, 12), (8, 8): (8, 8, 8)}
+_DEC_FIXED = {(9, 3): (9, 3, 3), (9, 0): (9, 0, 13), (8, 8): (8, 8, 9)}
+CVES = [
+    {"id": "CVE-2026-125615", "cvss_30": "9.8", "cvss_40": "9.3",
+     "cwe": "CWE-78", "entry": "wizard",
+     "what": "OS command injection in mt-wizard.cgi",
+     "fixed_by_line": _WIZARD_FIXED, "premium_fixed": (2, 20, 0),
+     "affected_from": (3, 3, 0),
+     "status_note": "attacks observed; CISA KEV 2026-12-23, due "
+                    "2026-12-26, forensic triage required"},
+    {"id": "CVE-2026-139968", "cvss_30": "9.8", "cvss_40": "9.3",
+     "cwe": "CWE-94", "entry": "listing",
+     "what": "Listing Framework code injection, arbitrary Perl",
+     "fixed_by_line": _DEC_FIXED, "premium_fixed": (2, 21, 0),
+     "affected_from": (5, 1, 0),
+     "status_note": "no exploitation reported; not in CISA KEV "
+                    "as of 2026-12-24"},
+    {"id": "CVE-2026-144980", "cvss_30": "7.5", "cvss_40": "8.7",
+     "cwe": "CWE-203", "entry": "data-api",
+     "what": "Data API list endpoints leak hidden information",
+     "fixed_by_line": _DEC_FIXED, "premium_fixed": (2, 21, 0),
+     "affected_from": (5, 1, 0),
+     "status_note": "attacks observed (Six Apart); CISA KEV "
+                    "2026-12-23, due 2026-12-26"},
+    {"id": "CVE-2026-154040", "cvss_30": "7.3", "cvss_40": "6.9",
+     "cwe": "CWE-89", "entry": "listing",
+     "what": "SQL injection in content-field Listing Framework",
+     "fixed_by_line": _DEC_FIXED, "premium_fixed": (2, 21, 0),
+     "affected_from": (5, 1, 0),
+     "status_note": "no exploitation reported"},
+    {"id": "CVE-2026-150519", "cvss_30": "5.3", "cvss_40": "6.9",
+     "cwe": "CWE-116", "entry": "data-api",
+     "what": "arbitrary strings into password-reset email body "
+             "via Data API",
+     "fixed_by_line": _DEC_FIXED, "premium_fixed": (2, 21, 0),
+     "affected_from": (5, 1, 0),
+     "status_note": "no exploitation reported"},
+]
+FIXED_BY_LINE = _DEC_FIXED
+PREMIUM_FIXED = (2, 21, 0)
+CURRENT_STABLE = (9, 3, 3)  # newest release, 22 December 2026
 
-USER_AGENT = "movabletype-scanner/1.0 (detection-only; CVE-2026-125615)"
+USER_AGENT = "movabletype-scanner/2.0 (detection-only; CVE-2026-139968 CVE-2026-144980 CVE-2026-125615)"
 WIZARD_FILE = "mt-wizard.cgi"
 WIZARD_PATH = "/mt-wizard.cgi"
+DATA_API_FILE = "mt-data-api.cgi"
+DATA_API_PATH = "/mt-data-api.cgi"
 
 VERSION_RE = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?")
 # lib/MT.pm carries the version twice: $PRODUCT_VERSION is the
@@ -182,110 +214,197 @@ def fmt_version(version):
     return "%d.%d.%d" % version
 
 
-def grade_version(version, premium=False):
-    """Grade one version against the fix table.
+def _is_eol_line(version):
+    major, minor, _patch = version
+    return (major in (4, 5, 6, 7) or (major == 3 and minor >= 3)
+            or (major, minor) in ((8, 0), (8, 4)))
 
-    Returns (verdict, detail). Verdicts: PATCHED, VULNERABLE, UNKNOWN.
-    Supported lines grade against their fixed release; end-of-life
-    lines grade VULNERABLE with no fix on the line; Premium 2.x
-    grades against 2.20; anything the advisory does not cover grades
-    UNKNOWN rather than being guessed.
+
+def _grade_one(cve, version, premium=False):
+    """Grade one CVE. Returns a per-CVE dict."""
+    out = {"cve": cve["id"], "cvss_30": cve["cvss_30"],
+           "cvss_40": cve["cvss_40"], "cwe": cve["cwe"],
+           "entry": cve["entry"], "verdict": "UNKNOWN", "detail": ""}
+    if version is None:
+        out["detail"] = "no version to grade"
+        return out
+    major, minor, _patch = version
+    if premium and major in (1, 2):
+        fixed = cve["premium_fixed"]
+        if major == 1:
+            out["verdict"] = "VULNERABLE"
+            out["detail"] = ("Premium 1.x is end of life, affected, "
+                             "no fix on the line; move to Premium "
+                             "%s or a supported line"
+                             % fmt_version(fixed))
+        elif version < fixed:
+            out["verdict"] = "VULNERABLE"
+            out["detail"] = ("Premium %s is before the fixed "
+                             "release %s" % (fmt_version(version),
+                                              fmt_version(fixed)))
+        else:
+            out["verdict"] = "PATCHED"
+            out["detail"] = ("Premium %s is at or past %s"
+                             % (fmt_version(version),
+                                fmt_version(fixed)))
+        return out
+    line = (major, minor)
+    if line in cve["fixed_by_line"]:
+        fixed = cve["fixed_by_line"][line]
+        if version < fixed:
+            out["verdict"] = "VULNERABLE"
+            out["detail"] = ("%s is before the fixed release %s "
+                             "for its line" % (fmt_version(version),
+                                                fmt_version(fixed)))
+        else:
+            out["verdict"] = "PATCHED"
+            out["detail"] = ("%s is at or past %s for its line"
+                             % (fmt_version(version),
+                                fmt_version(fixed)))
+        return out
+    if _is_eol_line(version):
+        if version < cve["affected_from"]:
+            out["verdict"] = "NOT-AFFECTED"
+            out["detail"] = ("%s predates this flaw's affected "
+                             "range (%s onward)"
+                             % (fmt_version(version),
+                                fmt_version(cve["affected_from"])))
+        else:
+            out["verdict"] = "VULNERABLE"
+            out["detail"] = ("%s is on an end-of-life branch with "
+                             "no fix on its line; migrate to a "
+                             "supported line (%s or later)"
+                             % (fmt_version(version),
+                                fmt_version(CURRENT_STABLE)))
+        return out
+    out["detail"] = ("%s falls outside the published fix table "
+                     "for this CVE" % fmt_version(version))
+    return out
+
+
+def grade_per_cve(version, premium=False, posture=None):
+    """Grade every CVE separately, then apply mitigation posture.
+
+    posture keys: data_api (unknown|enabled|disabled-ui|deleted|
+    psgi-restricted), admin_restricted (unknown|yes|no), cloud
+    (unknown|yes|no). Posture can move VULNERABLE to MITIGATED; it
+    can never produce PATCHED, and a Data-API-off posture never
+    clears the Listing Framework pair.
     """
+    posture = posture or {}
+    rows = [_grade_one(cve, version, premium) for cve in CVES]
+    data_api = posture.get("data_api", "unknown")
+    admin = posture.get("admin_restricted", "unknown")
+    for row in rows:
+        if row["verdict"] != "VULNERABLE":
+            continue
+        if row["entry"] == "data-api" and data_api in (
+                "deleted", "psgi-restricted"):
+            row["verdict"] = "MITIGATED"
+            row["detail"] += ("; Data API %s closes this entry "
+                              "point, but the code is unpatched "
+                              "and a redeploy can restore it"
+                              % ("deleted" if data_api == "deleted"
+                                 else "restricted via PSGI"))
+        elif row["entry"] == "data-api" and data_api == "disabled-ui":
+            row["detail"] += ("; Data API switched off in the "
+                              "admin UI does not mitigate: "
+                              "authenticated system administrators "
+                              "can still reach it")
+        elif row["entry"] == "listing":
+            if admin == "yes" and data_api in (
+                    "deleted", "psgi-restricted"):
+                row["verdict"] = "MITIGATED"
+                row["detail"] += ("; mt.cgi restricted to trusted "
+                                  "IPs and the Data API is gone, "
+                                  "so both Listing Framework entry "
+                                  "points are closed; still "
+                                  "unpatched")
+            elif data_api in ("deleted", "psgi-restricted",
+                              "disabled-ui"):
+                row["detail"] += ("; Data-API posture does not "
+                                  "clear this flaw: the Listing "
+                                  "Framework also sits behind "
+                                  "mt.cgi")
+    return rows
+
+
+def _overall(rows):
+    verdicts = [r["verdict"] for r in rows]
+    if "VULNERABLE" in verdicts:
+        return "VULNERABLE"
+    if "MITIGATED" in verdicts:
+        return "MITIGATED"
+    if "UNKNOWN" in verdicts:
+        return "UNKNOWN"
+    return "PATCHED"
+
+
+def _summarise(rows, version, premium, posture=None):
+    parts = ["%s %s" % (r["cve"], r["verdict"]) for r in rows]
+    detail = ("Movable Type%s %s per-CVE: %s. Upgrade to 9.3.3 / "
+              "9.0.13 / 8.8.9 (Premium 9.3.3 / 9.0.13 / 2.21); "
+              "the 1 Dec builds 9.3.2 / 9.0.12 / 8.8.8 / Premium "
+              "2.20 close only CVE-2026-125615"
+              % (" Premium" if premium else "",
+                 fmt_version(version), "; ".join(parts)))
+    if posture and posture.get("cloud") == "yes":
+        detail += ("; Cloud Edition was patched by Six Apart in "
+                   "22 Dec 2026 maintenance, but that posture is "
+                   "not proof of safety without build confirmation")
+    return detail
+
+
+def grade_version(version, premium=False, posture=None):
+    """Overall grade. PATCHED only when every CVE is PATCHED or
+    NOT-AFFECTED; a single VULNERABLE CVE makes the whole grade
+    VULNERABLE, however many siblings are patched."""
     if version is None:
         return "UNKNOWN", "no version to grade"
-    major, minor, patch = version
-    if premium and major == 2:
-        if version < PREMIUM_FIXED:
-            return ("VULNERABLE",
-                    "Movable Type Premium %s is vulnerable to %s (CVSS %s): "
-                    "OS command injection in mt-wizard.cgi (CWE-78), "
-                    "unauthenticated, exploited in the wild. Fixed in "
-                    "Premium 2.20; upgrade to 2.20 or later (current "
-                    "stable %s)"
-                    % (fmt_version(version), CVE, CVSS_30,
-                       fmt_version(CURRENT_STABLE)))
-        return ("PATCHED",
-                "Movable Type Premium %s is at or past the fixed release "
-                "2.20" % fmt_version(version))
-    line = (major, minor)
-    if line in FIXED_BY_LINE:
-        fixed = FIXED_BY_LINE[line]
-        if version < fixed:
-            return ("VULNERABLE",
-                    "Movable Type %s is vulnerable to %s (CVSS %s): OS "
-                    "command injection in mt-wizard.cgi (CWE-78), "
-                    "unauthenticated, exploited in the wild — a crafted "
-                    "request to the installation wizard runs arbitrary OS "
-                    "commands as the web server account. Fixed in %s; "
-                    "upgrade now (current stable %s). Until then, delete "
-                    "mt-wizard.cgi: it is only needed during installation"
-                    % (fmt_version(version), CVE, CVSS_30,
-                       fmt_version(fixed), fmt_version(CURRENT_STABLE)))
-        return ("PATCHED",
-                "Movable Type %s is at or past the fixed release %s for "
-                "its line" % (fmt_version(version), fmt_version(fixed)))
-    # End-of-life lines with no fix on the line: every version from
-    # 3.3 onward that is not on a supported line. 3.0-3.2 predate the
-    # advisory's affected range and grade UNKNOWN below.
-    if (major in (4, 5, 6, 7) or (major == 3 and minor >= 3)
-            or line in ((8, 0), (8, 4))):
-        return ("VULNERABLE",
-                "Movable Type %s is on an end-of-life branch with no fix "
-                "on its line: every version from 3.3 onward is affected "
-                "by %s (CVSS %s), and the fix only ships on the 9.3, "
-                "9.0 and 8.8 lines. Delete mt-wizard.cgi now, then "
-                "upgrade to a supported branch (%s or later)"
-                % (fmt_version(version), CVE, CVSS_30,
-                   fmt_version(CURRENT_STABLE)))
-    if major == 2 and not premium:
-        return ("UNKNOWN",
-                "Movable Type %s is below the advisory's affected range "
-                "(3.3 onward) and is not a Premium 2.x version, so %s "
-                "cannot be graded from the version alone. Check whether "
-                "mt-wizard.cgi is present: the wizard file is the "
-                "exposure, whatever the version"
-                % (fmt_version(version), CVE))
-    return ("UNKNOWN",
-            "Movable Type %s falls outside the published fix table "
-            "(9.3.x fixed in 9.3.2, 9.0.x in 9.0.12, 8.8.x in 8.8.8, "
-            "Premium 2.x in 2.20, end-of-life lines 3.3-8.4 with no fix). "
-            "Check the release notes for this line before trusting any "
-            "grade" % fmt_version(version))
+    rows = grade_per_cve(version, premium, posture)
+    return _overall(rows), _summarise(rows, version, premium, posture)
 
 
-def combine_verdict(grade, wizard):
-    """Combine a version grade with the wizard-presence check.
+def combine_verdict(grade, wizard, per_cve=None, version=None,
+                    premium=False, posture=None):
+    """Combine the per-CVE grade with wizard presence.
 
-    wizard is "present", "absent" or "unknown". A vulnerable version
-    with the wizard deleted grades MITIGATED: deleting
-    mt-wizard.cgi is Six Apart's own workaround, but the code is
-    still vulnerable and a redeploy brings the file back, so the
-    upgrade is still required. A vulnerable version with the wizard
-    state unknown grades VULNERABLE: the wizard ships with every
-    install and is only gone if someone deleted it.
+    A deleted mt-wizard.cgi mitigates CVE-2026-125615 only. If
+    the 22 Dec flaws are still open the overall verdict stays
+    VULNERABLE and says so; MITIGATED overall only when nothing
+    else is open.
     """
     verdict, detail = grade
-    if verdict == "PATCHED":
-        note = {"present": "the wizard file is still in place, but the "
-                           "code is fixed",
-                "absent": "the wizard file is gone too",
-                "unknown": "wizard presence could not be confirmed"}[wizard]
-        return "PATCHED", detail + "; " + note
-    if verdict == "VULNERABLE":
+    if per_cve is not None:
+        rows = [dict(r) for r in per_cve]
         if wizard == "absent":
-            return ("MITIGATED",
-                    detail + ". The wizard file mt-wizard.cgi has been "
-                    "deleted, which is Six Apart's workaround and blocks "
-                    "this flaw — but the installed code is still "
-                    "vulnerable, and a redeploy or reinstall brings the "
-                    "file back. Upgrade to a fixed release and check "
-                    "after every deploy that the file has not returned")
+            for row in rows:
+                if (row["cve"] == "CVE-2026-125615"
+                        and row["verdict"] == "VULNERABLE"):
+                    row["verdict"] = "MITIGATED"
+                    row["detail"] += ("; mt-wizard.cgi deleted, "
+                                      "Six Apart's workaround; "
+                                      "redeploy can restore it")
+            overall = _overall(rows)
+            note = ("mt-wizard.cgi is deleted, which mitigates "
+                    "CVE-2026-125615 only")
+            if overall == "VULNERABLE":
+                note += ("; the 22 Dec flaws remain open, so the "
+                         "overall verdict stays VULNERABLE")
+            return overall, detail + "; " + note
         if wizard == "present":
-            return "VULNERABLE", detail + "; mt-wizard.cgi is present and reachable"
-        return ("VULNERABLE",
-                detail + "; wizard presence could not be confirmed, so "
-                "the grade assumes the file is still in place — it ships "
-                "with every install")
+            return verdict, detail + ("; mt-wizard.cgi is present "
+                                      "and reachable, delete it "
+                                      "after setup")
+        return verdict, detail + ("; wizard presence could not "
+                                  "be confirmed, so the grade "
+                                  "assumes the file is still in "
+                                  "place: it ships with every "
+                                  "install")
+    # Legacy single-grade path.
+    if verdict == "VULNERABLE" and wizard == "absent":
+        return "MITIGATED", detail + ("; mt-wizard.cgi deleted "
+                                      "(workaround, not a patch)")
     return verdict, detail
 
 
@@ -408,11 +527,34 @@ def _wizard_status(status, headers, body):
             "mt-wizard.cgi answers HTTP %s, which does not settle "
             "presence" % status)
 
+def _data_api_status(status, headers, body):
+    """Classify one plain GET of mt-data-api.cgi (presence only).
+
+    404 means the file is gone. Anything that shows the script
+    answering means present. On PSGI deployments the Data API can
+    be served without the CGI file, so absent here is posture
+    evidence, not proof; --data-api psgi-restricted is the
+    operator-asserted form.
+    """
+    if status == 404:
+        return "absent", ("mt-data-api.cgi answers 404: the file "
+                          "is gone (PSGI deployments can still "
+                          "serve the Data API without it)")
+    if status in (200, 400, 401, 403, 405) or (
+            status in (301, 302, 303, 307, 308)):
+        return "present", ("mt-data-api.cgi answers HTTP %s: the "
+                           "Data API script is present" % status)
+    if status is None:
+        return "unknown", "mt-data-api.cgi could not be reached"
+    return "unknown", ("mt-data-api.cgi answers HTTP %s, which "
+                       "does not settle presence" % status)
+
+
 # ---------------------------------------------------------------------------
 # Remote probe: public reads only
 # ---------------------------------------------------------------------------
 
-def probe_url(base_url, cgi_path="/mt"):
+def probe_url(base_url, cgi_path="/mt", posture=None):
     """Probe a live site. Returns a result dict.
 
     Three plain GETs at most: the site front page, its Atom feed if
@@ -425,7 +567,9 @@ def probe_url(base_url, cgi_path="/mt"):
     result = {"target": base_url, "mode": "url", "version": None,
               "premium": False, "version_source": None,
               "wizard": "unknown", "wizard_detail": "",
-              "markers": [], "verdict": "UNKNOWN", "detail": ""}
+              "data_api": "unknown", "data_api_detail": "",
+              "per_cve": [], "markers": [], "verdict": "UNKNOWN",
+              "detail": ""}
     status, headers, body, _final = _http_get(base + "/")
     if status is None:
         result["detail"] = "could not reach %s (%s)" % (
@@ -467,21 +611,37 @@ def probe_url(base_url, cgi_path="/mt"):
     wizard, wizard_detail = _wizard_status(w_status, w_headers, w_body)
     result["wizard"] = wizard
     result["wizard_detail"] = wizard_detail
+    d_status, d_headers, d_body, _df = _http_get(
+        base + cgi + DATA_API_PATH)
+    data_api, data_api_detail = _data_api_status(
+        d_status, d_headers, d_body)
+    result["data_api"] = data_api
+    result["data_api_detail"] = data_api_detail
     if version is None and not result["markers"]:
         result["verdict"] = "UNKNOWN"
         result["detail"] = (
             "this does not look like a Movable Type site: no generator "
             "tag, no MT markers, and the wizard probe says %s" % wizard)
         return result
-    grade = grade_version(version, premium) if version is not None else (
-        "UNKNOWN", "no version disclosed by the site (generator tag, "
-        "Atom feed and login page all silent) — check the admin panel "
-        "or grade locally from lib/MT.pm")
+    posture = dict(posture or {})
+    if posture.get("data_api", "unknown") == "unknown" \
+            and data_api == "absent":
+        posture["data_api"] = "deleted"
+    if version is not None:
+        result["per_cve"] = grade_per_cve(version, premium, posture)
+        grade = grade_version(version, premium, posture)
+    else:
+        grade = ("UNKNOWN", "no version disclosed by the site "
+                 "(generator tag, Atom feed and login page all "
+                 "silent) — check the admin panel or grade "
+                 "locally from lib/MT.pm")
     if version is None and source:
         grade = ("UNKNOWN", "the site discloses only a bare version "
-                 "(%s): it cannot be graded, because the patch number "
-                 "is what decides vulnerable from fixed" % source)
-    verdict, detail = combine_verdict(grade, wizard)
+                 "(%s): it cannot be graded, because the patch "
+                 "number is what decides vulnerable from fixed"
+                 % source)
+    verdict, detail = combine_verdict(
+        grade, wizard, per_cve=result["per_cve"] or None)
     result["verdict"] = verdict
     result["detail"] = detail
     return result
@@ -518,13 +678,14 @@ def _version_from_mt_pm(path):
     return None, False, "no version found in lib/MT.pm"
 
 
-def check_local(mt_home):
+def check_local(mt_home, posture=None):
     """Grade a local Movable Type install. Returns a result dict."""
     home = Path(mt_home)
     result = {"target": str(mt_home), "mode": "local", "version": None,
               "premium": False, "version_source": None,
               "wizard": "unknown", "wizard_detail": "",
-              "verdict": "UNKNOWN", "detail": ""}
+              "data_api": "unknown", "data_api_detail": "",
+              "per_cve": [], "verdict": "UNKNOWN", "detail": ""}
     if not home.is_dir():
         result["detail"] = "%s is not a directory" % mt_home
         return result
@@ -548,6 +709,17 @@ def check_local(mt_home):
         result["wizard_detail"] = (
             "mt-wizard.cgi is not in %s (deleted or never installed)"
             % home)
+    if (home / DATA_API_FILE).is_file():
+        result["data_api"] = "present"
+        result["data_api_detail"] = (
+            "mt-data-api.cgi is present in %s (on PSGI the Data "
+            "API may be served without this file; check "
+            "RestrictedPSGIApp)" % home)
+    else:
+        result["data_api"] = "absent"
+        result["data_api_detail"] = (
+            "mt-data-api.cgi is not in %s (deleted or never "
+            "installed; PSGI can still serve the Data API)" % home)
     config_file = home / "mt-config.cgi"
     if config_file.is_file():
         result["wizard_detail"] += "; mt-config.cgi exists (configured install)"
@@ -558,8 +730,14 @@ def check_local(mt_home):
     result["version"] = fmt_version(version)
     result["premium"] = premium
     result["version_source"] = source
-    verdict, detail = combine_verdict(grade_version(version, premium),
-                                      result["wizard"])
+    posture = dict(posture or {})
+    if posture.get("data_api", "unknown") == "unknown" \
+            and result["data_api"] == "absent":
+        posture["data_api"] = "deleted"
+    result["per_cve"] = grade_per_cve(version, premium, posture)
+    verdict, detail = combine_verdict(
+        grade_version(version, premium, posture),
+        result["wizard"], per_cve=result["per_cve"])
     result["verdict"] = verdict
     result["detail"] = detail
     return result
@@ -585,7 +763,9 @@ def hunt_access_log(path, max_samples=5):
     """
     hits = {"log": str(path), "total": 0, "ips": Counter(),
             "methods": Counter(), "posts": 0, "first": None,
-            "last": None, "samples": [], "error": None}
+            "last": None, "samples": [], "error": None,
+            "data_api_total": 0, "data_api_ips": Counter(),
+            "data_api_samples": []}
     try:
         handle = _open_log(path)
     except Exception as exc:
@@ -593,6 +773,14 @@ def hunt_access_log(path, max_samples=5):
         return hits
     with handle:
         for line in handle:
+            if DATA_API_FILE in line:
+                hits["data_api_total"] += 1
+                parts = line.split()
+                if parts:
+                    hits["data_api_ips"][parts[0]] += 1
+                if len(hits["data_api_samples"]) < max_samples:
+                    hits["data_api_samples"].append(
+                        line.rstrip("\n")[:200])
             if WIZARD_FILE not in line:
                 continue
             hits["total"] += 1
@@ -634,19 +822,27 @@ def run_inventory(entries):
     results = []
     for entry in entries:
         name = entry.get("name") or entry.get("host") or "?"
+        posture = {k: entry[k] for k in
+                   ("data_api", "admin_restricted", "cloud")
+                   if entry.get(k)}
         if entry.get("url"):
             result = probe_url(entry["url"],
-                               entry.get("cgi_path", "/mt"))
+                               entry.get("cgi_path", "/mt"),
+                               posture=posture)
         elif entry.get("local_dir"):
-            result = check_local(entry["local_dir"])
+            result = check_local(entry["local_dir"],
+                                 posture=posture)
         elif entry.get("version"):
             version, premium, _bare = parse_version(entry["version"])
-            grade = grade_version(version, premium)
-            verdict, detail = combine_verdict(grade, "unknown")
+            per_cve = grade_per_cve(version, premium, posture)
+            grade = grade_version(version, premium, posture)
+            verdict, detail = combine_verdict(
+                grade, "unknown", per_cve=per_cve)
             result = {"target": entry["version"], "mode": "version",
                       "version": fmt_version(version),
                       "premium": premium, "version_source": "inventory",
                       "wizard": "unknown", "wizard_detail": "",
+                      "per_cve": per_cve,
                       "verdict": verdict, "detail": detail}
         else:
             result = {"target": name, "mode": "inventory",
@@ -664,22 +860,35 @@ def run_inventory(entries):
 # Reporting
 # ---------------------------------------------------------------------------
 
-ADVISORY_TABLE = """Movable Type CVE-2026-125615 (MTC-31923, CWE-78) — OS command
-injection in mt-wizard.cgi, unauthenticated, CVSS 3.0 9.8 / 4.0 9.3.
-Disclosed and fixed 1 Dec 2026; attacks observed (Six Apart).
-Not in CISA KEV as of 1 Dec 2026. Companion fix MTC-31919 (no CVE).
+ADVISORY_TABLE = """Movable Type, December 2026: two batches, graded per CVE.
+The 1 Dec builds close the wizard flaw only; they are vulnerable
+to all four 22 Dec flaws. Never read them as clean.
 
-  line            fixed in        notes
-  9.3.x           9.3.2           9.3.1 and earlier vulnerable
-  9.0.x           9.0.12          9.0.11 and earlier vulnerable
-  8.8.x           8.8.8           8.8.7 and earlier vulnerable
-  Premium 2.x     2.20            2.19 and earlier vulnerable
-  3.3.x-8.4.x     no fix          end of life: upgrade to a supported line
-  Cloud           1 Dec 2026      updated by Six Apart in all environments
+  CVE-2026-125615  CWE-78  mt-wizard.cgi OS command injection,
+                   CVSS 3.0 9.8 / 4.0 9.3, attacks observed,
+                   CISA KEV 2026-12-23 due 2026-12-26.
+                   Fixed 9.3.2 / 9.0.12 / 8.8.8, Premium 2.20.
+  CVE-2026-139968  CWE-94  Listing Framework code injection,
+                   arbitrary Perl, CVSS 3.0 9.8 / 4.0 9.3.
+                   No exploitation reported, not in KEV.
+  CVE-2026-144980  CWE-203 Data API list-endpoint leak,
+                   CVSS 3.0 7.5 / 4.0 8.7, attacks observed,
+                   CISA KEV 2026-12-23 due 2026-12-26.
+  CVE-2026-154040  CWE-89  SQL injection, CVSS 3.0 7.3 / 4.0 6.9.
+  CVE-2026-150519  CWE-116 password-reset email injection,
+                   CVSS 3.0 5.3 / 4.0 6.9.
+  22 Dec four fixed in 9.3.3 / 9.0.13 / 8.8.9,
+  Premium 9.3.3 / 9.0.13 / 2.21. Affected from 5.1 onward,
+  end-of-life lines included (8.0.x EOL 2026-11-05, no fix).
+  Cloud Edition patched by Six Apart 2026-12-22.
 
-Workaround until you can upgrade: delete mt-wizard.cgi. It is only
-needed during installation. Check access logs for any request to
-mt-wizard.cgi, and check after every redeploy that it has not come back.
+Workarounds, none of them a patch: delete mt-wizard.cgi; delete
+mt-data-api.cgi or remove its execute permission (PSGI:
+RestrictedPSGIApp data_api; deleting the CGI file alone does
+nothing there); restrict mt.cgi and mt-data-api.cgi to trusted
+IPs. Data API off in the admin UI still lets system
+administrators reach it. Review access logs for mt-wizard.cgi
+and mt-data-api.cgi requests even on a patched grade.
 """
 
 
@@ -697,6 +906,14 @@ def format_result(result):
     if result.get("wizard_detail"):
         lines.append("  wizard: %s — %s" % (result["wizard"],
                                             result["wizard_detail"]))
+    for row in result.get("per_cve") or []:
+        lines.append("  %s [%s] %s (CVSS 3.0 %s / 4.0 %s, %s)"
+                     % (row["cve"], row["verdict"], row["detail"],
+                        row["cvss_30"], row["cvss_40"], row["cwe"]))
+    if result.get("data_api_detail"):
+        lines.append("  data-api: %s — %s"
+                     % (result.get("data_api"),
+                        result["data_api_detail"]))
     if result.get("markers"):
         lines.append("  markers: %s" % "; ".join(result["markers"]))
     lines.append("  %s" % result["detail"])
@@ -719,10 +936,11 @@ def exit_code_for(verdict):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Detection-only triage for Movable Type "
-                    "CVE-2026-125615 (mt-wizard.cgi OS command "
-                    "injection, CVSS 9.8). Plain reads only: no "
-                    "payloads, no POSTs, no crafted requests.")
+        description="Detection-only per-CVE triage for Movable "
+                    "Type December 2026 (CVE-2026-139968, "
+                    "CVE-2026-144980, CVE-2026-154040, "
+                    "CVE-2026-150519, CVE-2026-125615). Plain "
+                    "reads only: no payloads, no POSTs.")
     parser.add_argument("--version", metavar="VERSION",
                         help="grade a version string, e.g. 9.3.1")
     parser.add_argument("--version-file", metavar="FILE",
@@ -744,6 +962,21 @@ def main(argv=None):
                              "requests to mt-wizard.cgi; repeatable")
     parser.add_argument("--inventory-json", metavar="FILE",
                         help="grade a fleet from a JSON list")
+    parser.add_argument("--data-api", default="unknown",
+                        choices=["unknown", "enabled",
+                                 "disabled-ui", "deleted",
+                                 "psgi-restricted"],
+                        help="Data API posture; disabled-ui "
+                             "mitigates nothing (system "
+                             "administrators can still reach it)")
+    parser.add_argument("--admin-restricted", default="unknown",
+                        choices=["unknown", "yes", "no"],
+                        help="mt.cgi restricted to trusted IPs")
+    parser.add_argument("--cloud", default="unknown",
+                        choices=["unknown", "yes", "no"],
+                        help="Cloud Edition posture (patched by "
+                             "Six Apart 2026-12-22; never proof "
+                             "without build confirmation)")
     parser.add_argument("--list", action="store_true",
                         help="print the advisory table and exit")
     parser.add_argument("--json", action="store_true",
@@ -756,12 +989,15 @@ def main(argv=None):
 
     results = []
     log_hits = []
+    posture = {"data_api": args.data_api,
+               "admin_restricted": args.admin_restricted,
+               "cloud": args.cloud}
     if args.version:
         version, premium, bare = parse_version(args.version)
         if bare:
             grade = ("UNKNOWN",
                      "Movable Type %s carries no patch number: 9.3.0 is "
-                     "vulnerable and 9.3.2 is fixed, and the string does "
+                     "vulnerable and 9.3.3 is fixed, and the string does "
                      "not say which it is" % args.version.strip())
             result = {"target": args.version, "mode": "version",
                       "version": None, "premium": premium,
@@ -769,13 +1005,16 @@ def main(argv=None):
                       "wizard": "unknown", "wizard_detail": "",
                       "verdict": "UNKNOWN", "detail": grade[1]}
         else:
+            per_cve = grade_per_cve(version, premium, posture)
             verdict, detail = combine_verdict(
-                grade_version(version, premium), "unknown")
+                grade_version(version, premium, posture),
+                "unknown", per_cve=per_cve)
             result = {"target": args.version, "mode": "version",
                       "version": fmt_version(version),
                       "premium": premium,
                       "version_source": "command line",
                       "wizard": "unknown", "wizard_detail": "",
+                      "per_cve": per_cve,
                       "verdict": verdict, "detail": detail}
         results.append(result)
     if args.version_file:
@@ -803,21 +1042,24 @@ def main(argv=None):
                           "detail": "bare version %s carries no patch "
                                     "number and cannot be graded" % raw}
             else:
+                per_cve = grade_per_cve(version, premium, posture)
                 verdict, detail = combine_verdict(
-                    grade_version(version, premium), "unknown")
+                    grade_version(version, premium, posture),
+                    "unknown", per_cve=per_cve)
                 result = {"target": raw, "mode": "version",
                           "version": fmt_version(version),
                           "premium": premium,
                           "version_source": args.version_file,
                           "wizard": "unknown", "wizard_detail": "",
+                          "per_cve": per_cve,
                           "verdict": verdict, "detail": detail}
             if label:
                 result["name"] = label
             results.append(result)
     if args.local_dir:
-        results.append(check_local(args.local_dir))
+        results.append(check_local(args.local_dir, posture=posture))
     if args.url:
-        results.append(probe_url(args.url, args.cgi_path))
+        results.append(probe_url(args.url, args.cgi_path, posture=posture))
     if args.inventory_json:
         try:
             entries = json.loads(Path(args.inventory_json).read_text())
@@ -839,7 +1081,8 @@ def main(argv=None):
     worst = worst_verdict(results) if results else "PATCHED"
     log_alarm = any(h["total"] > 0 for h in log_hits)
     if args.json:
-        out = {"cve": CVE, "cvss_30": CVSS_30, "cvss_40": CVSS_40,
+        out = {"cve": CVE, "cves": [c["id"] for c in CVES],
+               "cvss_30": CVSS_30, "cvss_40": CVSS_40,
                "results": results, "access_logs": [
                    {k: (v.isoformat() if isinstance(v, datetime) else
                         dict(v) if isinstance(v, Counter) else v)
@@ -854,6 +1097,15 @@ def main(argv=None):
                 print("[UNKNOWN] access log %s: %s"
                       % (hits["log"], hits["error"]))
                 continue
+            if hits.get("data_api_total"):
+                print("[REVIEW] access log %s: %d request(s) to "
+                      "mt-data-api.cgi from %d IP(s). The Data "
+                      "API leak CVE-2026-144980 was exploited "
+                      "before the fix; review these even on a "
+                      "patched grade, especially list-endpoint "
+                      "requests from unfamiliar addresses."
+                      % (hits["log"], hits["data_api_total"],
+                         len(hits["data_api_ips"])))
             if hits["total"] == 0:
                 print("[OK] access log %s: no requests to mt-wizard.cgi"
                       % hits["log"])
