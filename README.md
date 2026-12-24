@@ -1,68 +1,63 @@
 # `movabletype-scanner`
 
-Detection-only triage for `Movable Type` `CVE-2026-125615` — unauthenticated OS command injection in the installation wizard, `CVSS 9.8`, exploited in the wild. The wizard script `mt-wizard.cgi` runs attacker-controlled input through shell commands with no login, so a crafted request to a file that should have been deleted after setup becomes remote code execution as the web server account. Grades your version against the fix table, reads the version from a local install's `lib/MT.pm`, fingerprints a live site from public reads, probes the wizard with a single plain `GET` to learn whether the file is still present and reachable, and hunts your access logs for any request to it. Nothing here sends a payload, submits the wizard form, `POST`s to the wizard, or sends a crafted request of any kind.
+Detection-only per-`CVE` triage for `Movable Type`'s two December `2026` batches. `1 Dec`: `CVE-2026-125615`, unauthenticated `OS` command injection in the installation wizard `mt-wizard.cgi`, `CVSS 9.8`, attacks observed. `22 Dec`: four more unauthenticated flaws in the `Listing Framework` and `Data API`, including `CVE-2026-139968` (arbitrary `Perl` execution, `CVSS 9.8`) and `CVE-2026-144980` (`Data API` leak, attacks already observed). The trap is the overlap: the `1 Dec` fixed builds `9.3.2` / `9.0.12` / `8.8.8` / `Premium 2.20` are vulnerable to all four `22 Dec` flaws, so this scanner grades every `CVE` separately and never calls those builds clean. Nothing here sends a payload, a `Listing Framework` or `Data API` request, a password-reset probe, or a `POST` of any kind.
+
+**Correction.** `v1` of this scanner graded `9.3.2` / `9.0.12` / `8.8.8` / `Premium 2.20` as `PATCHED` and told operators to upgrade to them. That was correct for `CVE-2026-125615` on `1 Dec` and wrong as an overall grade from `22 Dec` onward. `v2` grades per `CVE`: those builds now read `PATCHED` for the wizard flaw and `VULNERABLE` for the four newer ones. If you patched on `1 Dec` and stopped, you are still open.
 
 ## `What it checks`
 
-The flaw has one moving part and one habit that makes it hurt. The moving part is `mt-wizard.cgi`, the setup wizard. It takes configuration values from the request and passes them to shell commands without the checks that would keep them inert, so a remote guest can run operating-system commands on the host (`MTC-31923`, `CVE-2026-125615`, `CWE-78`). The habit is that the wizard is only needed during the initial installation, but it ships with every release and stays on the server afterwards — a site set up years ago can still be carrying an unauthenticated entry point it does not need, on a script nobody has looked at since install day. `Six Apart` disclosed the flaw and shipped fixes on `1 Dec 2026` and says attacks exploiting it have already been observed. `JVN` (`JVN#73624238`) and the `CVE` record published by `JPCERT/CC` as `CNA` score it `CVSS 3.0 9.8` and `CVSS 4.0 9.3`.
+| `CVE` | `Flaw` | `CVSS 3.0 / 4.0` | `Fixed` | `Status` |
+| --- | --- | --- | --- | --- |
+| `CVE-2026-125615` | `OS` command injection in `mt-wizard.cgi` (`CWE-78`, `MTC-31923`) | `9.8 / 9.3` | `9.3.2`, `9.0.12`, `8.8.8`, `Premium 2.20` (`1 Dec 2026`) | Attacks observed; `CISA KEV 2026-12-23`, due `2026-12-26`, forensic triage required |
+| `CVE-2026-139968` | Code injection in the `Listing Framework`, arbitrary `Perl` (`CWE-94`) | `9.8 / 9.3` | `9.3.3`, `9.0.13`, `8.8.9`, `Premium 2.21` (`22 Dec 2026`) | No exploitation reported; not in `CISA KEV` as of `2026-12-24` |
+| `CVE-2026-144980` | Observable discrepancy in `Data API` list endpoints, hidden information leaked (`CWE-203`) | `7.5 / 8.7` | same `22 Dec` builds | Attacks observed (`Six Apart`); `CISA KEV 2026-12-23`, due `2026-12-26` |
+| `CVE-2026-154040` | `SQL` injection in the content-field `Listing Framework` (`CWE-89`) | `7.3 / 6.9` | same `22 Dec` builds | No exploitation reported |
+| `CVE-2026-150519` | Arbitrary strings injected into password-reset email body via `Data API` (`CWE-116`) | `5.3 / 6.9` | same `22 Dec` builds | No exploitation reported |
 
-| `Field` | `Value` |
-| --- | --- |
-| `Flaw` | `CVE-2026-125615` — OS command injection in `mt-wizard.cgi`, unauthenticated to `RCE` (`CWE-78`, `MTC-31923`) |
-| `CVSS` | `9.8` (`CVSS 3.0`, `AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`) / `9.3` (`CVSS 4.0`) — same flaw, two versions of the score; both call it critical |
-| `Affected` | `9.3.1` and earlier, `9.0.11` and earlier, `8.8.7` and earlier; `Premium 2.19` and earlier; every version from `3.3` onward, including end-of-life branches |
-| `Fixed` | `9.3.2`, `9.0.12`, `8.8.8`; `Premium 9.3.2`, `9.0.12`, `2.20` (all released `1 Dec 2026`) |
-| `Exploitation` | Attacks observed (`Six Apart`, `1 Dec 2026`); no public exploit code and no public indicators confirmed at the time of writing |
-| `CISA KEV` | Not listed as of the `1 Dec 2026` checks |
-| `Companion` | `MTC-31919` (recursive requests during configuration validation), fixed in the same releases, no `CVE` |
-| `Cloud` | `Movable Type Cloud` updated by `Six Apart` on `1 Dec 2026` in every customer environment, including ones with automatic updates off; `MovableType.net` is not affected |
+Affected: the wizard flaw reaches every version from `3.3` onward; the `22 Dec` four reach every version from `5.1` onward, end-of-life lines included (`8.0.x` reached end of life `5 Nov 2026` and gets no fix; those grade `VULNERABLE` with migration as the remediation, never `UNKNOWN`-safe). `Premium 9.3.3` / `9.0.13` / `2.21` are the `22 Dec` `Premium` fixes. `Cloud Edition` was patched by `Six Apart` in `22 Dec` maintenance. Exploitation is scoped exactly: observed for `CVE-2026-144980` (and the older wizard flaw), not claimed for the `9.8` `Perl` `RCE`. No public exploit code was found for the four `22 Dec` flaws as of `2026-12-24` checks, and no `nuclei` template exists for `CVE-2026-139968` or `CVE-2026-144980` (code search, `2026-12-24`).
 
 ## `Usage`
 
 ```bash
-# grade a version string
-python3 movabletype_scanner.py --version "9.3.1"
-python3 movabletype_scanner.py --version "9.3.2"
-python3 movabletype_scanner.py --version "Movable Type Premium 2.19"
+# grade a version string, per CVE
+python3 movabletype_scanner.py --version "9.3.2"   # wizard PATCHED, 22 Dec four VULNERABLE
+python3 movabletype_scanner.py --version "9.3.3"
+python3 movabletype_scanner.py --version "Movable Type Premium 2.20"
 
-# a local install: version from lib/MT.pm, plus whether the wizard
-# file is still on disk
+# mitigation posture is a separate input, never a patch
+python3 movabletype_scanner.py --version "9.3.2" --data-api deleted --admin-restricted yes
+python3 movabletype_scanner.py --version "9.3.2" --data-api disabled-ui   # mitigates nothing
+python3 movabletype_scanner.py --version "9.3.2" --cloud yes              # never clears the grade
+
+# a local install: version from lib/MT.pm, wizard and Data API files on disk
 python3 movabletype_scanner.py --local-dir /var/www/cgi-bin/mt
 
-# a live site: one plain GET of the front page, its Atom feed if the
-# page links one, and the login page if the version is still hidden;
-# then one plain GET of mt-wizard.cgi — no POST, no payloads
-python3 movabletype_scanner.py --url https://blog.example.com
+# a live site: front page, Atom feed, login page reads, then one plain
+# GET each of mt-wizard.cgi and mt-data-api.cgi, no POST, no payloads
+python3 movabletype_scanner.py --url https://blog.example.com --cgi-path /cgi-bin/mt
 
-# the CGI scripts live somewhere other than /mt
-python3 movabletype_scanner.py --url https://example.com --cgi-path /cgi-bin/mt
+# hunt access logs for wizard and Data API requests
+python3 movabletype_scanner.py --version "9.3.3" --access-log /var/log/apache2/access.log
 
-# hunt an access log for any request to mt-wizard.cgi
-python3 movabletype_scanner.py --version "9.3.1" --access-log /var/log/apache2/access.log
-
-# a whole fleet at once
+# a whole fleet at once (entries may carry data_api / admin_restricted / cloud)
 python3 movabletype_scanner.py --inventory-json fleet.json
 
-# machine output / the advisory summary
-python3 movabletype_scanner.py --version "9.3.1" --json
+python3 movabletype_scanner.py --version "9.3.2" --json
 python3 movabletype_scanner.py --list
 ```
-
-`--url` reads the version the way the site already publishes it. `Movable Type`'s default templates emit `<meta name="generator" content="Movable Type 9.3.1" />` on every published page, and its `Atom` feeds carry `<generator>Movable Type 9.3.1</generator>`, so the scanner reads the front page first, follows the feed link if the page has no tag, and falls back to the login page. Then it does one plain `GET` of `mt-wizard.cgi`: a `404` means the file is gone (the vendor workaround applied), a `200` with wizard content, a redirect back into the application, or a `403` means it is still there. `--local-dir` reads the version from `lib/MT.pm` — the dotted `$PRODUCT_VERSION` first, the packed `$VERSION` (`9.003002` means `9.3.2`) when the dotted one is a build placeholder — and checks whether `mt-wizard.cgi` is still in the application directory. `--access-log` counts every request to `mt-wizard.cgi`, by `IP` and method, with the date window and sample lines.
 
 Exit codes: `0` patched / no hits, `1` vulnerable, mitigated, or hits found, `2` unknown, `3` usage error.
 
 ## `Traps`
 
-* The wizard-is-not-the-grade trap. The probe is a presence check, not a proof of exploitability. A plain `GET` that returns the wizard page shows the file is there and reachable; it does not run the vulnerable code path, and it cannot tell a patched wizard from a vulnerable one. The version grade is what decides vulnerable from patched. When the version is hidden, the scanner grades `UNKNOWN` and tells you to check the admin panel or grade locally from `lib/MT.pm`.
-* The deleted-wizard trap. A vulnerable version with `mt-wizard.cgi` deleted grades `MITIGATED`, not `PATCHED`: deleting the file is `Six Apart`'s own workaround and it blocks this flaw, but the installed code is still vulnerable, and a redeploy or reinstall brings the file back. Upgrade to a fixed release, and check after every deploy that the file has not returned.
-* The unknown-wizard trap, the other way. A vulnerable version whose wizard state cannot be confirmed grades `VULNERABLE`, not `UNKNOWN`: the wizard ships with every install and is only gone if someone deleted it, so the grade assumes it is still in place and says so.
-* The `Premium 2.x` trap. `Premium 2.20` is the fix for the `MT8` `Premium` line; `Premium 2.19` and earlier are vulnerable. A bare `2.19` with no `Premium` marker grades `UNKNOWN`: plain `Movable Type 2.x` predates the advisory's affected range (`3.3` onward), so the scanner does not assert the `CVE` applies to it — check whether the wizard file is present instead.
-* The end-of-life trap. Every version from `3.3` onward is affected, including branches that have been end of life for years (`3.3.x`, `4.x`, `5.x`, `6.x`, `7.x`, `8.0.x`, `8.4.x`, `Premium 1.x`). Those have no fix on their line. The `8.0.x` line reached end of life on `5 Nov 2026`, a month before this disclosure. Delete the wizard now, then upgrade to a supported branch.
-* The bare-version trap. `Movable Type` versions are three numbers; `9.3` with no patch number grades `UNKNOWN`, because `9.3.0` is vulnerable and `9.3.2` is fixed and the string does not say which it is.
-* The `CGIPath` trap. The application directory is usually `mt`, but it is a configuration choice: it can be `cgi-bin/mt`, a versioned directory, or anything else. The scanner defaults to `/mt` and takes `--cgi-path`; a `404` on the wizard probe under the wrong path means nothing. Confirm the real `CGIPath` from `mt-config.cgi` before trusting a `MITIGATED` grade.
-* The single-hit trap. Any request to `mt-wizard.cgi` on a long-installed site has no routine reason to occur, so the log hunt lists every hit — but one `GET` from a scanner is probing, not a break-in. Repeated hits, `POST`s, and hits followed by new files, new admin accounts, or unexpected processes under the web server account are the compromise signal. If you find those, treat the server as compromised: preserve the logs, rebuild from a known good state on a fixed version, and rotate the database credentials and admin passwords.
-* The patch-is-not-enough trap. Upgrading closes the hole, it does not undo a break-in. Commands run as the web server account, so an attacker who got in can read the site's configuration (including its database credentials), change published pages, and use the server as a foothold. If the access log shows the footprint, patching alone is not the end of the job.
+* The patched-on-`1 Dec` trap. `9.3.2` / `9.0.12` / `8.8.8` / `Premium 2.20` close the `KEV`-listed wizard flaw and remain open to the `KEV`-listed `Data API` leak plus a `9.8` unauthenticated `Perl` `RCE`. A single verdict must never call them clean; that is why every grade here is per `CVE`.
+* The `KEV` split trap. `CVE-2026-144980` and `CVE-2026-125615` entered `CISA KEV` on `2026-12-23` (due `2026-12-26`); `CVE-2026-139968`, the worst flaw in the batch, is not in `KEV` and has no vendor exploitation statement. `KEV` absence is not a severity ranking.
+* The `Data-API`-off trap. Deleting `mt-data-api.cgi` mitigates the two `Data API` flaws and never the `Listing Framework` pair, which also sits behind `mt.cgi`. Switching the `Data API` off in the admin `UI` mitigates nothing here: authenticated system administrators can still reach it. On `PSGI` deployments deleting the `CGI` file does nothing at all; the restriction is `RestrictedPSGIApp data_api`, asserted with `--data-api psgi-restricted`.
+* The posture-is-not-a-patch trap. `--data-api deleted --admin-restricted yes` closes both entry points and grades `MITIGATED`, never `PATCHED`: the code is still vulnerable and a redeploy restores the files. Same for a deleted wizard, which mitigates `CVE-2026-125615` only.
+* The `Cloud` trap. `Cloud Edition` was patched by `Six Apart` on `22 Dec`, including sites with automatic updates off, and customers showing suspected attack activity were notified directly. Self-hosted operators were not. `--cloud yes` records the posture and never clears a version grade without build confirmation.
+* The end-of-life trap. Everything from `5.1` onward is affected by the `22 Dec` batch and everything from `3.3` onward by the wizard flaw, including `Premium 1.x`. Pre-`5.1` builds grade `NOT-AFFECTED` for the `22 Dec` four and still `VULNERABLE` for the wizard. End-of-life lines have no fix; migrate.
+* The hunt trap. The `Data API` leak was exploited before the fix, so a patched grade still needs access-log review for `mt-data-api.cgi` list-endpoint requests from unfamiliar addresses, and any `mt-wizard.cgi` request on a long-installed site has no routine reason to occur. The log hunt reports both; wizard hits alarm, `Data API` hits ask for review because legitimate use exists.
+* The bare-version and `CGIPath` traps, carried from `v1`. `9.3` with no patch number grades `UNKNOWN`, and a `404` on the wizard or `Data API` probe under the wrong `--cgi-path` means nothing. Confirm the real `CGIPath` from `mt-config.cgi` before trusting a `MITIGATED` grade.
 
 ## `Tests`
 
@@ -70,29 +65,28 @@ Exit codes: `0` patched / no hits, `1` vulnerable, mitigated, or hits found, `2`
 python3 -m unittest discover -s tests -v
 ```
 
-`37` tests: version parsing (including the packed `lib/MT.pm` `$VERSION`, the `Premium` marker, and the bare-version trap), grading on every band (supported lines, end-of-life lines, `Premium 2.x`, and the unknown lines), the wizard-presence combination (including the `MITIGATED` verdict), mock-server `--url` probes (vulnerable, patched, wizard deleted, version hidden, feed fallback, wizard redirect, `Premium`, non-`MT`), local installs (`$PRODUCT_VERSION`, packed fallback, wizard deleted, missing `lib/MT.pm`), access-log hunting (plain and gzipped), inventory mode, and `CLI` exit codes.
+`47` tests: version parsing (packed `lib/MT.pm` `$VERSION`, `Premium` marker, bare-version trap), per-`CVE` grading on every band (the `1 Dec` builds never clean, pre-`5.1` `NOT-AFFECTED`, `Premium 1.x`/`2.x`, end-of-life, unknown lines), posture rules (`Data API` deleted vs `disabled-ui`, both entry points closed, `Cloud` never clearing), wizard combination, mock-server `--url` probes (vulnerable, patched, wizard and `Data API` deleted, hidden version, feed fallback, redirect, `Premium`, non-`MT`), local installs, access-log hunting including `Data API` counts (plain and gzipped), inventory, and `CLI` exit codes.
 
 ## `Sources`
 
-* `Six Apart` / `MovableType.org`, \"Movable Type 9.3.2 / 9.0.12 / 8.8.8 Released\" (`1 Dec 2026` — primary source: the flaw in `mt-wizard.cgi`, the workaround, the released versions, `8.0.x` end of life)
-* `JVN#73624238` (`1 Dec 2026` — `CWE-78`, `CVSS 3.0 9.8` / `4.0 9.3`, affected and fixed versions, attacks observed)
-* `JPCERT/CC`, alert `JPCERT-AT-2026-0036` (`1 Dec 2026`) and the `CVE` record published by `JPCERT/CC` as `CNA` (`1 Dec 2026 02:37 EST` — same scores, same `CWE-78`)
-* `Movable Type` source, `develop` branch (`lib/MT.pm` — the version lives in `$PRODUCT_VERSION` as a dotted string and in `$VERSION` packed as `9.003002`; `default_templates/html_head.mtml` — the generator meta tag; `search_templates/results_feed.tmpl` — the `Atom` feed generator element)
-* `MovableType.org` documentation, \"File System\" (the application directory layout: `mt.cgi`, `mt-wizard.cgi`, `mt-config.cgi`, `lib/`)
-* `Rescana`, \"Movable Type CVE-2026-125615 Unauthenticated Command Injection Under Active Attack\" (`1 Dec 2026` — corroboration of the fix table, the `KEV` absence, the log-check advice, and the `Premium 2.20` disagreement below)
+* `Six Apart` / `MovableType.org`, "Movable Type 9.3.3 / 9.0.13 / 8.8.9 Released" (`22 Dec 2026`, primary: `Listing Framework` and `Data API` flaws, workarounds, `Cloud` patched, `8.0.x` end of life) and the `1 Dec 2026` `9.3.2` release notice
+* `JVN#87281170` (`22 Dec 2026`, all four `CVE`s, `CWE`s, `CVSS 3.0`/`4.0` scores, affected and fixed versions, attacks observed for `CVE-2026-144980` only) and `JPCERT-AT-2026-0042`
+* `CISA`, "Adds Four Known Exploited Vulnerabilities to Catalog" (`23 Dec 2026`, `CVE-2026-125615` and `CVE-2026-144980` in `KEV`, due `2026-12-26`)
+* `Corgea`, `Reef Sentinel`, `Rescana` (`22-23 Dec 2026`, corroboration of fix table, `KEV` split, no public exploit code, `PSGI` and admin-`UI` workaround caveats)
+* `Movable Type` source (`lib/MT.pm` version fields, generator meta tag, `Atom` feed generator element)
 
-Where sources disagree, this scanner follows the vendor fix and the `CNA` record and says so. The live disagreements are the `CVSS` (`9.8` on `3.0`, `9.3` on `4.0` — both critical, the scanner prints both and ranks on `9.8`), `Premium 2.20` (the `CVE` record and its `NVD` entry list `2.20` as affected, while `Six Apart` and `JVN` name it the fixed release — the scanner follows the vendor), and the `NVD` entry itself (status `Received` at the time of writing, `JPCERT/CC` scores only, no `NVD` score yet).
+Where sources disagree, this scanner follows the vendor and `JVN` and says so. The live disagreements: scores (`CVSS 3.0` vs `4.0` rank the batch differently; both are printed), the exploitation statement (in `Six Apart`'s Japanese notice and `JVN`; the English notice names no `CVE`), and `Premium 2.20` (the `CVE` record for the wizard flaw listed it as affected while the vendor named it fixed; `22 Dec` made the question moot by superseding it with `2.21`).
 
 ## `Related work`
 
-No public version-grading scanner was indexed for this flaw as of `2 Dec 2026`. The public detection coverage so far is log-correlation rules (`Splunk`/`KQL`/`Sigma`, e.g. `Threadlinqs`) and vendor/playbook write-ups; this scanner is the open, standalone counterpart: version grading against the fix table with the end-of-life lines stated plainly, a wizard-presence probe that decides `VULNERABLE` from `MITIGATED`, and the access-log hunt — all without sending a payload or a crafted request. No `foxcornlab` scanner covered `Movable Type` before this one.
+No `nuclei` template and no public version-grading scanner was found for the `22 Dec` batch as of `2026-12-24`; public coverage is vendor guidance and log-review advice. This scanner is the standalone counterpart: per-`CVE` version grading across both December batches, posture inputs that never read as patched, presence probes, and the log hunt, all without sending a payload.
 
 ## `Thanks to`
 
-* `Six Apart` — for disclosing the flaw the same day the fixes shipped, and for the workaround being a one-line deletion
-* `JPCERT/CC` and `JVN` — for the `CNA` record and the clear affected-version table
-* The `Movable Type` maintainers — for keeping the version in `lib/MT.pm` and the generator tag in the default templates, which is what makes detection without an exploit possible
+* `Six Apart` — for shipping fixes the same day as disclosure, twice in three weeks
+* `JPCERT/CC` and `JVN` — for the clearest affected-version table in the batch
+* `kta1kri` and `Ching-Yen Tseng` — credited reporters for `CVE-2026-144980` and `CVE-2026-154040`
 
-Educational and defensive use only. This tool detects exposure, it does not exploit anything. If you run `Movable Type 9.3.1` or earlier on a supported line, or anything from `3.3` onward on an end-of-life one, delete `mt-wizard.cgi` today and upgrade to `9.3.2`, `9.0.12`, or `8.8.8` — then hunt, because the attacks were already observed before the fix shipped.
+Educational and defensive use only. This tool detects exposure, it does not exploit anything. If you are on `9.3.2`, `9.0.12`, `8.8.8`, or `Premium 2.20`, you patched December's first batch and are open to its second: upgrade to `9.3.3`, `9.0.13`, `8.8.9`, or `Premium 2.21` today, then review your `mt-data-api.cgi` and `mt-wizard.cgi` logs, because both exploited flaws were used before their fixes shipped.
 
 > Research by `Vineeth Kumar` (`foxcornlab`). Found a bug or want a feature, open an `issue`.
