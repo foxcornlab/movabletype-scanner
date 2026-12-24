@@ -37,13 +37,13 @@ def make_handler(mode):
     """
     versions = {
         "vulnerable": "9.3.1",
-        "patched": "9.3.2",
+        "patched": "9.3.3",
         "mitigated": "9.3.1",
         "hidden": None,
         "feed": "9.0.11",
         "redirect": "9.0.11",
         "premium_vuln": "2.19",
-        "premium_fixed": "2.20",
+        "premium_fixed": "2.21",
         "non_mt": None,
     }
     premium = mode.startswith("premium")
@@ -76,6 +76,12 @@ def make_handler(mode):
                                "<html><head><title>Configuration Wizard"
                                "</title></head><body>Movable Type "
                                "Configuration Wizard</body></html>")
+                return
+            if path == "/mt/mt-data-api.cgi":
+                if mode in ("mitigated", "non_mt"):
+                    self._send(404, "not found")
+                else:
+                    self._send(200, "Movable Type Data API")
                 return
             if path == "/mt/mt.cgi":
                 if mode == "non_mt":
@@ -171,19 +177,25 @@ class TestParseVersion(unittest.TestCase):
 class TestGradeVersion(unittest.TestCase):
     def test_supported_lines(self):
         self.assertEqual(scanner.grade_version((9, 3, 1))[0], "VULNERABLE")
-        self.assertEqual(scanner.grade_version((9, 3, 2))[0], "PATCHED")
+        # 9.3.2 closes the wizard flaw only; still VULNERABLE overall.
+        self.assertEqual(scanner.grade_version((9, 3, 2))[0], "VULNERABLE")
+        self.assertEqual(scanner.grade_version((9, 3, 3))[0], "PATCHED")
         self.assertEqual(scanner.grade_version((9, 3, 5))[0], "PATCHED")
         self.assertEqual(scanner.grade_version((9, 0, 11))[0], "VULNERABLE")
-        self.assertEqual(scanner.grade_version((9, 0, 12))[0], "PATCHED")
+        self.assertEqual(scanner.grade_version((9, 0, 12))[0], "VULNERABLE")
+        self.assertEqual(scanner.grade_version((9, 0, 13))[0], "PATCHED")
         self.assertEqual(scanner.grade_version((8, 8, 7))[0], "VULNERABLE")
-        self.assertEqual(scanner.grade_version((8, 8, 8))[0], "PATCHED")
+        self.assertEqual(scanner.grade_version((8, 8, 8))[0], "VULNERABLE")
+        self.assertEqual(scanner.grade_version((8, 8, 9))[0], "PATCHED")
 
     def test_eol_lines(self):
         for version in [(3, 3, 0), (4, 2, 1), (5, 1, 0), (6, 0, 0),
                         (7, 9, 3), (8, 0, 14), (8, 4, 3)]:
             verdict, detail = scanner.grade_version(version)
             self.assertEqual(verdict, "VULNERABLE", version)
-            self.assertIn("end-of-life", detail)
+            rows = scanner.grade_per_cve(version)
+            self.assertTrue(any("end-of-life" in r["detail"]
+                                for r in rows), version)
 
     def test_premium_line(self):
         self.assertEqual(
@@ -191,6 +203,9 @@ class TestGradeVersion(unittest.TestCase):
             "VULNERABLE")
         self.assertEqual(
             scanner.grade_version((2, 20, 0), premium=True)[0],
+            "VULNERABLE")
+        self.assertEqual(
+            scanner.grade_version((2, 21, 0), premium=True)[0],
             "PATCHED")
 
     def test_unknown_lines(self):
@@ -208,26 +223,38 @@ class TestGradeVersion(unittest.TestCase):
 
 class TestCombineVerdict(unittest.TestCase):
     def test_vulnerable_wizard_absent_is_mitigated(self):
+        # 4.x: only the wizard flaw applies, so deleting it mitigates.
         verdict, detail = scanner.combine_verdict(
-            scanner.grade_version((9, 3, 1)), "absent")
+            scanner.grade_version((4, 2, 1)), "absent",
+            per_cve=scanner.grade_per_cve((4, 2, 1)))
         self.assertEqual(verdict, "MITIGATED")
-        self.assertIn("workaround", detail)
+        self.assertIn("mitigates CVE-2026-125615 only", detail)
+
+    def test_wizard_absent_does_not_clear_dec_batch(self):
+        verdict, detail = scanner.combine_verdict(
+            scanner.grade_version((9, 3, 1)), "absent",
+            per_cve=scanner.grade_per_cve((9, 3, 1)))
+        self.assertEqual(verdict, "VULNERABLE")
+        self.assertIn("22 Dec flaws remain open", detail)
 
     def test_vulnerable_wizard_present(self):
         verdict, _d = scanner.combine_verdict(
-            scanner.grade_version((9, 3, 1)), "present")
+            scanner.grade_version((9, 3, 1)), "present",
+            per_cve=scanner.grade_per_cve((9, 3, 1)))
         self.assertEqual(verdict, "VULNERABLE")
 
     def test_vulnerable_wizard_unknown_assumes_present(self):
         verdict, detail = scanner.combine_verdict(
-            scanner.grade_version((9, 3, 1)), "unknown")
+            scanner.grade_version((9, 3, 1)), "unknown",
+            per_cve=scanner.grade_per_cve((9, 3, 1)))
         self.assertEqual(verdict, "VULNERABLE")
         self.assertIn("assumes", detail)
 
     def test_patched_stays_patched(self):
         for wizard in ("present", "absent", "unknown"):
             verdict, _d = scanner.combine_verdict(
-                scanner.grade_version((9, 3, 2)), wizard)
+                scanner.grade_version((9, 3, 3)), wizard,
+                per_cve=scanner.grade_per_cve((9, 3, 3)))
             self.assertEqual(verdict, "PATCHED")
 
     def test_unknown_stays_unknown(self):
@@ -254,12 +281,18 @@ class TestProbeUrl(unittest.TestCase):
     def test_patched(self):
         result = self._probe("patched")
         self.assertEqual(result["verdict"], "PATCHED")
-        self.assertEqual(result["version"], "9.3.2")
+        self.assertEqual(result["version"], "9.3.3")
 
     def test_mitigated(self):
+        # Wizard and Data API both gone, Listing Framework still
+        # open via mt.cgi: overall stays VULNERABLE.
         result = self._probe("mitigated")
-        self.assertEqual(result["verdict"], "MITIGATED")
+        self.assertEqual(result["verdict"], "VULNERABLE")
         self.assertEqual(result["wizard"], "absent")
+        self.assertEqual(result["data_api"], "absent")
+        rows = {r["cve"]: r["verdict"] for r in result["per_cve"]}
+        self.assertEqual(rows["CVE-2026-144980"], "MITIGATED")
+        self.assertEqual(rows["CVE-2026-139968"], "VULNERABLE")
 
     def test_hidden_version(self):
         result = self._probe("hidden")
@@ -333,7 +366,8 @@ class TestLocal(unittest.TestCase):
             "'__PRODUCT_VERSION_ID__',, '__RELEASE_NUMBER__',\n"
             "'__PORTAL_URL__',, '__RELEASE_VERSION_ID__',, );\n")
         result = scanner.check_local(str(home))
-        self.assertEqual(result["verdict"], "PATCHED")
+        # 9.0.12: wizard PATCHED, 22 Dec four VULNERABLE.
+        self.assertEqual(result["verdict"], "VULNERABLE")
         self.assertEqual(result["version"], "9.0.12")
         self.assertIn("packed", result["version_source"])
 
@@ -348,7 +382,7 @@ class TestLocal(unittest.TestCase):
             "'__RELEASE_VERSION_ID__',, );\n",
             wizard=False)
         result = scanner.check_local(str(home))
-        self.assertEqual(result["verdict"], "MITIGATED")
+        self.assertEqual(result["verdict"], "VULNERABLE")
         self.assertEqual(result["wizard"], "absent")
 
     def test_missing_mt_pm(self):
@@ -412,7 +446,7 @@ class TestInventoryAndCli(unittest.TestCase):
     def test_inventory_mixed(self):
         results = scanner.run_inventory([
             {"name": "a", "version": "9.3.1"},
-            {"name": "b", "version": "9.3.2"},
+            {"name": "b", "version": "9.3.3"},
             {"name": "c", "version": "9.1.0"},
             {"name": "d"},
         ])
@@ -420,7 +454,8 @@ class TestInventoryAndCli(unittest.TestCase):
                          ["VULNERABLE", "PATCHED", "UNKNOWN", "UNKNOWN"])
 
     def test_cli_version_exit_codes(self):
-        self.assertEqual(scanner.main(["--version", "9.3.2"]), 0)
+        self.assertEqual(scanner.main(["--version", "9.3.3"]), 0)
+        self.assertEqual(scanner.main(["--version", "9.3.2"]), 1)
         self.assertEqual(scanner.main(["--version", "9.3.1"]), 1)
         self.assertEqual(scanner.main(["--version", "9.1.0"]), 2)
         self.assertEqual(scanner.main(["--version", "9.3"]), 2)
@@ -431,6 +466,72 @@ class TestInventoryAndCli(unittest.TestCase):
 
     def test_cli_json(self):
         self.assertEqual(scanner.main(["--version", "9.3.1", "--json"]), 1)
+
+
+class TestPerCveAndPosture(unittest.TestCase):
+    def _rows(self, version, premium=False, posture=None):
+        return {r["cve"]: r["verdict"] for r in
+                scanner.grade_per_cve(version, premium, posture)}
+
+    def test_dec1_builds_never_clean(self):
+        for version, premium in [((9, 3, 2), False), ((9, 0, 12), False),
+                                 ((8, 8, 8), False), ((2, 20, 0), True)]:
+            rows = self._rows(version, premium)
+            self.assertEqual(rows["CVE-2026-125615"], "PATCHED")
+            for cve in ("CVE-2026-139968", "CVE-2026-144980",
+                        "CVE-2026-154040", "CVE-2026-150519"):
+                self.assertEqual(rows[cve], "VULNERABLE", (version, cve))
+
+    def test_pre_51_not_affected_by_dec_batch(self):
+        rows = self._rows((4, 2, 1))
+        self.assertEqual(rows["CVE-2026-125615"], "VULNERABLE")
+        self.assertEqual(rows["CVE-2026-139968"], "NOT-AFFECTED")
+
+    def test_data_api_deleted_never_clears_listing(self):
+        rows = self._rows((9, 3, 2), posture={"data_api": "deleted"})
+        self.assertEqual(rows["CVE-2026-144980"], "MITIGATED")
+        self.assertEqual(rows["CVE-2026-150519"], "MITIGATED")
+        self.assertEqual(rows["CVE-2026-139968"], "VULNERABLE")
+        self.assertEqual(rows["CVE-2026-154040"], "VULNERABLE")
+
+    def test_disabled_ui_mitigates_nothing(self):
+        rows = self._rows((9, 3, 2),
+                          posture={"data_api": "disabled-ui"})
+        self.assertEqual(rows["CVE-2026-144980"], "VULNERABLE")
+
+    def test_both_entry_points_closed_is_mitigated_not_patched(self):
+        verdict, _d = scanner.grade_version(
+            (9, 3, 2), posture={"data_api": "psgi-restricted",
+                                "admin_restricted": "yes"})
+        self.assertEqual(verdict, "MITIGATED")
+
+    def test_cloud_posture_never_clears_grade(self):
+        verdict, detail = scanner.grade_version(
+            (9, 3, 2), posture={"cloud": "yes"})
+        self.assertEqual(verdict, "VULNERABLE")
+        self.assertIn("not proof of safety", detail)
+
+    def test_premium_1x_eol(self):
+        rows = self._rows((1, 5, 0), premium=True)
+        self.assertTrue(all(v == "VULNERABLE" for v in rows.values()))
+
+    def test_log_hunt_counts_data_api(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".log",
+                                         delete=False) as handle:
+            handle.write(LOG_SAMPLE)
+            handle.write(
+                '203.0.113.7 - - [23/Dec/2026:10:00:00 +0900] '
+                '"GET /mt/mt-data-api.cgi/v4/sites/1/entries '
+                'HTTP/1.1" 200 42 "-" "curl/8.0"\n')
+            path = handle.name
+        hits = scanner.hunt_access_log(path)
+        self.assertEqual(hits["data_api_total"], 1)
+        self.assertEqual(hits["total"], 3)
+
+    def test_cli_posture(self):
+        self.assertEqual(scanner.main(
+            ["--version", "9.3.2", "--data-api", "deleted",
+             "--admin-restricted", "yes"]), 1)  # MITIGATED exits 1
 
 
 if __name__ == "__main__":
